@@ -493,3 +493,138 @@ export function nextMarketClose(instant: Date = new Date()): Date {
   const next = stepTradingDay(day, 1);
   return easternInstant(next, closeFor(next));
 }
+
+// --- Extended hours (opt-in): overnight, early, core and late, by exchange ---
+
+/**
+ * The four sessions of a trading date, in order. Nasdaq calls them the Night
+ * Session, Pre-Market Hours, Regular Market Hours and Post-Market Hours.
+ */
+export type SessionName = "overnight" | "early" | "core" | "late";
+
+/** Exchanges whose extended hours are modeled. */
+export type Exchange = "NYSE" | "NYSE American" | "NYSE Arca" | "NYSE National" | "NYSE Texas" | "Nasdaq";
+
+/**
+ * The first trading date with modeled extended hours: overnight trading began
+ * on NYSE Arca and Nasdaq at 9 p.m. ET on Sunday, December 6, 2026, for this
+ * trade date. Extended hours differed before then and are not modeled.
+ */
+export const EXTENDED_HOURS_FROM = "2026-12-07";
+
+interface ExtendedHours {
+  /** 9 p.m. to 4 a.m. ET, starting the calendar evening before the trading date. */
+  overnight: boolean;
+  /** Start of the early session, or null when the exchange has no early or late session. */
+  earlyOpenET: TimeET | null;
+}
+
+/**
+ * Hours as published by the exchanges, checked 2026-12-21:
+ * nyse.com/trade/hours-calendars, NYSE Arca Regulatory Memo RM-26-08, Nasdaq
+ * Equity 1, Section 1(a)(18)-(19) and Equity Trader Alert 2026-79.
+ */
+const EXTENDED_HOURS: Record<Exchange, ExtendedHours> = {
+  // NYSE-listed (Tape A) securities. Tape B and C securities also trade on the
+  // NYSE from 7:00 to 9:30 a.m.; that is not modeled.
+  NYSE: { overnight: false, earlyOpenET: null },
+  "NYSE American": { overnight: false, earlyOpenET: "07:00" },
+  "NYSE Arca": { overnight: true, earlyOpenET: "04:00" },
+  "NYSE National": { overnight: false, earlyOpenET: "07:00" },
+  "NYSE Texas": { overnight: false, earlyOpenET: "07:00" },
+  Nasdaq: { overnight: true, earlyOpenET: "04:00" },
+};
+
+const OVERNIGHT_OPEN: TimeET = "21:00";
+const OVERNIGHT_CLOSE: TimeET = "04:00";
+const LATE_CLOSE: TimeET = "20:00";
+/** The late session ends at 5 p.m. on 1 p.m. early-close days. */
+const LATE_CLOSE_EARLY_DAY: TimeET = "17:00";
+
+export interface ExchangeSession {
+  exchange: Exchange;
+  session: SessionName;
+  /** The trade date. An overnight session starts on the calendar evening before it. */
+  date: string;
+  /** Session open as an absolute instant. */
+  open: Date;
+  /** Session close as an absolute instant (exclusive). */
+  close: Date;
+  openET: TimeET;
+  closeET: TimeET;
+}
+
+function extendedHours(exchange: Exchange): ExtendedHours {
+  if (!Object.prototype.hasOwnProperty.call(EXTENDED_HOURS, exchange)) {
+    throw new RangeError(`Unknown exchange: "${exchange}"`);
+  }
+  return EXTENDED_HOURS[exchange];
+}
+
+function exchangeSessionsFor(a: YMD, exchange: Exchange): ExchangeSession[] {
+  const hours = extendedHours(exchange);
+  const date = iso(a);
+  if (date < EXTENDED_HOURS_FROM) {
+    throw new RangeError(`Extended hours are modeled from ${EXTENDED_HOURS_FROM}, got ${date}`);
+  }
+  if (!tradingYMD(a)) return [];
+
+  const out: ExchangeSession[] = [];
+  const add = (session: SessionName, openDay: YMD, openET: TimeET, closeET: TimeET) => {
+    out.push({
+      exchange,
+      session,
+      date,
+      open: easternInstant(openDay, openET),
+      close: easternInstant(a, closeET),
+      openET,
+      closeET,
+    });
+  };
+
+  const coreOpen = regularOpen(a);
+  const coreClose = closeFor(a);
+  if (hours.overnight) add("overnight", addDays(a, -1), OVERNIGHT_OPEN, OVERNIGHT_CLOSE);
+  if (hours.earlyOpenET) add("early", a, hours.earlyOpenET, coreOpen);
+  add("core", a, coreOpen, coreClose);
+  if (hours.earlyOpenET) {
+    add("late", a, coreClose, yearData(a.y).earlyByDate.has(date) ? LATE_CLOSE_EARLY_DAY : LATE_CLOSE);
+  }
+  return out;
+}
+
+/**
+ * Every session an exchange runs for a trade date, in order; empty on a
+ * non-trading day. The overnight session belongs to the date it ends on, so
+ * Monday's starts at 9 p.m. ET on Sunday, and there is none on the evening
+ * before a holiday or a weekend.
+ */
+export function getExchangeSessions(date: DateInput, exchange: Exchange): ExchangeSession[] {
+  return exchangeSessionsFor(toYMD(date), exchange);
+}
+
+/**
+ * The session running on an exchange at `instant`, or null when it is closed,
+ * including the daily pause from 8 to 9 p.m. ET.
+ */
+export function currentSession(exchange: Exchange, instant: Date = new Date()): ExchangeSession | null {
+  checkInstant(instant, "currentSession");
+  const et = toEasternParts(instant);
+  const today: YMD = { y: et.y, m: et.m, d: et.d };
+  // From 9 p.m. the clock belongs to the next trade date.
+  const tradeDate = et.hour >= 21 ? addDays(today, 1) : today;
+  const t = instant.getTime();
+  return exchangeSessionsFor(tradeDate, exchange).find((s) => t >= s.open.getTime() && t < s.close.getTime()) ?? null;
+}
+
+/**
+ * Is `session` running on `exchange` at `instant`? Pass "any" to ask whether
+ * the exchange is trading at all. `isMarketOpen` still means the regular session.
+ */
+export function isSessionOpen(exchange: Exchange, session: SessionName | "any", instant: Date = new Date()): boolean {
+  if (!["overnight", "early", "core", "late", "any"].includes(session)) {
+    throw new RangeError(`Unknown session: "${session}"`);
+  }
+  const current = currentSession(exchange, instant);
+  return current !== null && (session === "any" || current.session === session);
+}

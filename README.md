@@ -103,7 +103,34 @@ Dates are `"YYYY-MM-DD"` strings or `Date` objects. A `Date` passed as a *date* 
 - **`isMarketOpen(instant?)`**: whether the regular session is open at that instant.
 - **`nextMarketOpen(instant?)`** / **`nextMarketClose(instant?)`** → the next bell strictly after `instant` (default: now).
 
-America/New_York DST is handled through the built-in `Intl` API. Only the regular session is modeled; pre-market and after-hours sessions are not.
+These functions cover the regular session only. America/New_York DST is handled through the built-in `Intl` API.
+
+**Extended hours, by exchange** (opt-in, trade dates from 2026-12-07)
+
+- **`getExchangeSessions(date, exchange)`** → the day's `{ exchange, session, date, open, close, openET, closeET }[]` in order, empty on a non-trading day.
+- **`currentSession(exchange, instant?)`** → the session running now, or `null`.
+- **`isSessionOpen(exchange, session, instant?)`**: `session` is `"overnight"`, `"early"`, `"core"`, `"late"` or `"any"`.
+
+```ts
+import { currentSession, isSessionOpen } from "us-equity-market-calendar";
+
+const tuesday10pm = new Date("2026-12-09T03:00:00Z");
+isSessionOpen("Nasdaq", "overnight", tuesday10pm); // true
+currentSession("NYSE Arca", tuesday10pm)?.date;    // "2026-12-09": it trades for Wednesday
+isSessionOpen("NYSE", "any", tuesday10pm);         // false: no overnight session on the NYSE itself
+```
+
+| ET | overnight | early | core | late |
+|---|---|---|---|---|
+| Nasdaq, NYSE Arca | 9 p.m.–4 a.m. | 4–9:30 a.m. | 9:30 a.m.–4 p.m. | 4–8 p.m. |
+| NYSE American, NYSE National, NYSE Texas | — | 7–9:30 a.m. | 9:30 a.m.–4 p.m. | 4–8 p.m. |
+| NYSE (NYSE-listed securities) | — | — | 9:30 a.m.–4 p.m. | — |
+
+- None of these exchanges trades from 8 to 9 p.m. ET.
+- An overnight session belongs to the trade date it ends on: Monday's starts on Sunday evening. There is none on the evening before a holiday; trading resumes at 9 p.m. on the holiday itself, or on Sunday if a weekend follows.
+- On 1 p.m. early-close days the late session ends at 5 p.m.
+- Sources, checked 2026-12-21: [NYSE hours](https://www.nyse.com/trade/hours-calendars), [NYSE Arca memo RM-26-08](https://www.nyse.com/publicdocs/nyse/markets/nyse-arca/rule-interpretations/2026/Extended_Hours_Trading_%28Arca_Equities%29_%2811.10.2026%29.pdf), [Nasdaq's Night Session rule](https://www.federalregister.gov/d/2026-24965), [Nasdaq holiday alert](https://www.nasdaqtrader.com/TraderNews.aspx?id=ETA2026-79).
+- Not modeled: other venues (Nasdaq Texas, PSX, Cboe and others), pre-opening order entry, early trading of Nasdaq-listed and other non-NYSE-listed securities on the NYSE, and extended hours before 2026-12-07, which throw `RangeError`.
 
 Supported years are `MIN_YEAR` (1971) to `MAX_YEAR` (2200). Every function throws `RangeError` for a date outside that range or a malformed one.
 
