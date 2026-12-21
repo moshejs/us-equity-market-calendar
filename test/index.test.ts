@@ -2,13 +2,17 @@ import { describe, expect, it } from "vitest";
 import {
   addTradingDays,
   countTradingDays,
+  currentSession,
+  EXTENDED_HOURS_FROM,
   getEarlyCloses,
+  getExchangeSessions,
   getHolidays,
   getSession,
   getTradingDays,
   isEarlyClose,
   isHoliday,
   isMarketOpen,
+  isSessionOpen,
   isTradingDay,
   MAX_YEAR,
   MIN_YEAR,
@@ -18,6 +22,7 @@ import {
   previousTradingDay,
   sessionClose,
   sessionOpen,
+  type Exchange,
 } from "../src/index.js";
 import { EARLY_CLOSES, TRADING_DAYS_PER_YEAR } from "./fixtures.js";
 
@@ -256,5 +261,99 @@ describe("validation", () => {
     expect(() => addTradingDays("2026-01-02", 1.5)).toThrow(RangeError);
     expect(() => isMarketOpen(new Date("nope"))).toThrow(RangeError);
     expect(() => countTradingDays("2026-02-01", "2026-01-01")).toThrow(RangeError);
+  });
+});
+
+describe("extended hours", () => {
+  // An ET wall-clock time in December 2026 (EST, UTC-5).
+  const est = (day: string, time: string) => new Date(`${day}T${time}:00-05:00`);
+  const hours = (date: string, exchange: Exchange) =>
+    getExchangeSessions(date, exchange).map((s) => `${s.session} ${s.openET}-${s.closeET}`);
+
+  it("lists each exchange's published sessions", () => {
+    const allDay = ["overnight 21:00-04:00", "early 04:00-09:30", "core 09:30-16:00", "late 16:00-20:00"];
+    const fromSeven = ["early 07:00-09:30", "core 09:30-16:00", "late 16:00-20:00"];
+    expect(hours("2026-12-08", "NYSE Arca")).toEqual(allDay);
+    expect(hours("2026-12-08", "Nasdaq")).toEqual(allDay);
+    expect(hours("2026-12-08", "NYSE American")).toEqual(fromSeven);
+    expect(hours("2026-12-08", "NYSE National")).toEqual(fromSeven);
+    expect(hours("2026-12-08", "NYSE Texas")).toEqual(fromSeven);
+    expect(hours("2026-12-08", "NYSE")).toEqual(["core 09:30-16:00"]);
+  });
+
+  it("starts the first overnight session on Sunday, Dec 6, 2026 at 9 p.m. for trade date Dec 7", () => {
+    const s = currentSession("NYSE Arca", est("2026-12-06", "21:00"))!;
+    expect(s.session).toBe("overnight");
+    expect(s.date).toBe("2026-12-07");
+    expect(s.open).toEqual(est("2026-12-06", "21:00"));
+    expect(s.close).toEqual(est("2026-12-07", "04:00"));
+    expect(() => currentSession("NYSE Arca", est("2026-12-06", "20:59"))).toThrow(RangeError);
+  });
+
+  it("pauses from 8 to 9 p.m. and hands over at 4 a.m.", () => {
+    for (const x of ["Nasdaq", "NYSE Arca"] as const) {
+      expect(currentSession(x, est("2026-12-08", "19:59"))?.session).toBe("late");
+      expect(currentSession(x, est("2026-12-08", "20:00"))).toBeNull();
+      expect(currentSession(x, est("2026-12-08", "20:59"))).toBeNull();
+      expect(currentSession(x, est("2026-12-08", "21:00"))?.date).toBe("2026-12-09");
+      expect(currentSession(x, est("2026-12-09", "03:59"))?.session).toBe("overnight");
+      expect(currentSession(x, est("2026-12-09", "04:00"))?.session).toBe("early");
+      expect(currentSession(x, est("2026-12-09", "09:30"))?.session).toBe("core");
+      expect(currentSession(x, est("2026-12-09", "16:00"))?.session).toBe("late");
+    }
+  });
+
+  it("has no overnight session on Friday or Saturday night", () => {
+    expect(currentSession("Nasdaq", est("2026-12-11", "22:00"))).toBeNull();
+    expect(currentSession("Nasdaq", est("2026-12-12", "22:00"))).toBeNull();
+    expect(currentSession("Nasdaq", est("2026-12-13", "20:59"))).toBeNull();
+    expect(currentSession("Nasdaq", est("2026-12-13", "22:00"))?.date).toBe("2026-12-14");
+  });
+
+  it("skips the overnight session before a holiday and resumes at 9 p.m. that evening", () => {
+    // Thanksgiving, Thursday Nov 25, 2027; the Friday is a 1 p.m. early close.
+    expect(currentSession("NYSE Arca", est("2027-11-24", "19:00"))?.session).toBe("late");
+    expect(currentSession("NYSE Arca", est("2027-11-24", "22:00"))).toBeNull();
+    expect(getExchangeSessions("2027-11-25", "NYSE Arca")).toEqual([]);
+    expect(currentSession("NYSE Arca", est("2027-11-25", "22:00"))?.date).toBe("2027-11-26");
+    // Christmas 2026 is a Friday: both exchanges resume Sunday Dec 27 at 9 p.m.
+    expect(currentSession("Nasdaq", est("2026-12-24", "22:00"))).toBeNull();
+    expect(currentSession("Nasdaq", est("2026-12-25", "22:00"))).toBeNull();
+    expect(getExchangeSessions("2026-12-28", "Nasdaq")[0]!.open).toEqual(est("2026-12-27", "21:00"));
+    // The resumption dates NYSE prints for 2027 and 2028 (EDT, UTC-4).
+    expect(getExchangeSessions("2027-03-29", "NYSE Arca")[0]!.open).toEqual(new Date("2027-03-28T21:00:00-04:00"));
+    expect(getExchangeSessions("2028-04-17", "NYSE Arca")[0]!.open).toEqual(new Date("2028-04-16T21:00:00-04:00"));
+    expect(getExchangeSessions("2027-06-21", "NYSE Arca")[0]!.open).toEqual(new Date("2027-06-20T21:00:00-04:00"));
+  });
+
+  it("ends the late session at 5 p.m. on early-close days", () => {
+    expect(hours("2026-12-24", "Nasdaq").slice(2)).toEqual(["core 09:30-13:00", "late 13:00-17:00"]);
+    expect(hours("2028-07-03", "NYSE American").slice(1)).toEqual(["core 09:30-13:00", "late 13:00-17:00"]);
+    expect(isSessionOpen("Nasdaq", "late", est("2026-12-24", "16:59"))).toBe(true);
+    expect(isSessionOpen("Nasdaq", "any", est("2026-12-24", "17:00"))).toBe(false);
+  });
+
+  it("agrees with isMarketOpen on the core session, which is unchanged", () => {
+    const start = est("2026-12-07", "00:00").getTime();
+    for (let i = 0; i < 24 * 4 * 60; i++) {
+      const t = new Date(start + i * 15 * 60000);
+      expect(isSessionOpen("NYSE", "any", t)).toBe(isMarketOpen(t));
+      expect(isSessionOpen("Nasdaq", "core", t)).toBe(isMarketOpen(t));
+    }
+    expect(isMarketOpen(est("2026-12-08", "22:00"))).toBe(false);
+  });
+
+  it("follows daylight saving time", () => {
+    const s = getExchangeSessions("2027-03-15", "Nasdaq")[0]!; // clocks change Sunday Mar 14 at 2 a.m.
+    expect(s.open).toEqual(new Date("2027-03-15T01:00:00Z"));
+    expect(s.close).toEqual(new Date("2027-03-15T08:00:00Z"));
+  });
+
+  it("rejects dates before the modeled range and unknown names", () => {
+    expect(EXTENDED_HOURS_FROM).toBe("2026-12-07");
+    expect(() => getExchangeSessions("2026-12-04", "Nasdaq")).toThrow(RangeError);
+    expect(() => getExchangeSessions("2026-12-08", "toString" as Exchange)).toThrow(RangeError);
+    expect(() => isSessionOpen("Nasdaq", "night" as "late", est("2026-12-08", "22:00"))).toThrow(RangeError);
+    expect(() => currentSession("Nasdaq", new Date("nope"))).toThrow(RangeError);
   });
 });
