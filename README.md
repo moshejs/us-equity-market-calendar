@@ -31,6 +31,37 @@ isMarketOpen(new Date());     // true/false, DST-correct
 nextMarketOpen();             // Date of the next 09:30 ET bell
 ```
 
+## NYSE holidays 2027, 2028 and 2029
+
+The stock market (NYSE and Nasdaq) is closed on:
+
+| Holiday | 2027 | 2028 | 2029 |
+|---|---|---|---|
+| New Year's Day | Fri, Jan 1 | — | Mon, Jan 1 |
+| Martin Luther King Jr. Day | Mon, Jan 18 | Mon, Jan 17 | Mon, Jan 15 |
+| Washington's Birthday | Mon, Feb 15 | Mon, Feb 21 | Mon, Feb 19 |
+| Good Friday | Fri, Mar 26 | Fri, Apr 14 | Fri, Mar 30 |
+| Memorial Day | Mon, May 31 | Mon, May 29 | Mon, May 28 |
+| Juneteenth | Fri, Jun 18 | Mon, Jun 19 | Tue, Jun 19 |
+| Independence Day | Mon, Jul 5 | Tue, Jul 4 | Wed, Jul 4 |
+| Labor Day | Mon, Sep 6 | Mon, Sep 4 | Mon, Sep 3 |
+| Thanksgiving Day | Thu, Nov 25 | Thu, Nov 23 | Thu, Nov 22 |
+| Christmas Day | Fri, Dec 24 | Mon, Dec 25 | Tue, Dec 25 |
+
+It closes early, at 1 p.m. ET, on:
+
+| Early close | 2027 | 2028 | 2029 |
+|---|---|---|---|
+| Day after Thanksgiving | Fri, Nov 26 | Fri, Nov 24 | Fri, Nov 23 |
+| Independence Day | — | Mon, Jul 3 | Tue, Jul 3 |
+| Christmas Eve | — | — | Mon, Dec 24 |
+
+- **2027:** Juneteenth, Independence Day and Christmas fall on a weekend, so the market closes on the nearest weekday. Christmas Eve is the closure itself, not a half-day.
+- **2028:** New Year's Day is a Saturday, and the NYSE does not move it to Friday, December 31, 2027. That Friday is a full trading day.
+- **Trading days:** 251 in each of the three years.
+
+These are the library's own output, tested against the [NYSE's published calendar](https://www.nyse.com/trade/hours-calendars) (read 2026-12-29). A closure announced later, such as a day of mourning, is not included.
+
 ## Compared with
 
 | | us-equity-market-calendar | [`nyse-holidays`](https://www.npmjs.com/package/nyse-holidays) | Federal-holiday libraries |
@@ -140,7 +171,7 @@ Supported years are `MIN_YEAR` (1971) to `MAX_YEAR` (2200). Every function throw
   - **Rule changes**: MLK Day from 1998, Juneteenth from 2022, Election Day closures through 1980, 2 p.m. half-days before 1993, July half-days from 1995, and the move of the Thursday-July-4 half-day from July 5 to July 3 in 2013.
   - **Session hours**: a 3:30 p.m. close until October 1974 and a 10:00 a.m. open until September 1985.
   - **Every unscheduled closure and early close**: presidential funerals and days of mourning, the 1977 blackout, Hurricanes Gloria and Sandy, and 9/11.
-- **Cross-checked**: every trading day and early-close time from 1971 to 2040 is tested against [`exchange_calendars`](https://github.com/gerrymanoim/exchange_calendars), an independent implementation. The 2025–2028 output also matches the NYSE's published calendar.
+- **Cross-checked**: every trading day and early-close time from 1971 to 2040 is tested against [`exchange_calendars`](https://github.com/gerrymanoim/exchange_calendars), an independent implementation. The 2025–2029 output also matches the NYSE's published calendar.
 - **Future years** apply today's rules. A closure the exchange hasn't announced yet (such as a day of mourning) can't be known in advance, so upgrade when one is announced.
 
 ## Related

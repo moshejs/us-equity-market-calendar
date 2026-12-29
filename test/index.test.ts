@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
   addTradingDays,
@@ -27,7 +28,8 @@ import {
 import { EARLY_CLOSES, TRADING_DAYS_PER_YEAR } from "./fixtures.js";
 
 // Authoritative NYSE full-closure dates (nyse.com published calendar, plus the
-// 2025-01-09 Day of Mourning for President Carter announced afterwards).
+// 2025-01-09 Day of Mourning for President Carter announced afterwards). 2027–2029 read
+// again on 2026-12-29: https://www.nyse.com/trade/hours-calendars
 const NYSE_HOLIDAYS: Record<number, string[]> = {
   2025: [
     "2025-01-01", "2025-01-09", "2025-01-20", "2025-02-17", "2025-04-18", "2025-05-26",
@@ -46,6 +48,10 @@ const NYSE_HOLIDAYS: Record<number, string[]> = {
     "2028-01-17", "2028-02-21", "2028-04-14", "2028-05-29", "2028-06-19",
     "2028-07-04", "2028-09-04", "2028-11-23", "2028-12-25",
   ],
+  2029: [
+    "2029-01-01", "2029-01-15", "2029-02-19", "2029-03-30", "2029-05-28",
+    "2029-06-19", "2029-07-04", "2029-09-03", "2029-11-22", "2029-12-25",
+  ],
 };
 
 // Authoritative NYSE 1 p.m. early closes.
@@ -54,10 +60,11 @@ const NYSE_EARLY: Record<number, string[]> = {
   2026: ["2026-11-27", "2026-12-24"], // no July 3 (it's the observed holiday)
   2027: ["2027-11-26"], // no Christmas Eve (Dec 24 is observed Christmas); July 4 is Sunday
   2028: ["2028-07-03", "2028-11-24"], // Dec 24 is a Sunday → no early close
+  2029: ["2029-07-03", "2029-11-23", "2029-12-24"],
 };
 
 describe("full-closure holidays reproduce the published NYSE calendar", () => {
-  for (const year of [2025, 2026, 2027, 2028]) {
+  for (const year of [2025, 2026, 2027, 2028, 2029]) {
     it(`${year}`, () => {
       expect(getHolidays(year).map((h) => h.date)).toEqual(NYSE_HOLIDAYS[year]);
     });
@@ -82,7 +89,7 @@ describe("full-closure holidays reproduce the published NYSE calendar", () => {
 });
 
 describe("early closes reproduce the published NYSE calendar", () => {
-  for (const year of [2025, 2026, 2027, 2028]) {
+  for (const year of [2025, 2026, 2027, 2028, 2029]) {
     it(`${year}`, () => {
       expect(getEarlyCloses(year).map((e) => e.date)).toEqual(NYSE_EARLY[year]);
     });
@@ -94,6 +101,20 @@ describe("early closes reproduce the published NYSE calendar", () => {
     expect(sessionClose("2026-12-24")).toBe("13:00");
     expect(sessionClose("2026-12-23")).toBe("16:00");
     expect(sessionClose("2026-12-25")).toBeNull(); // holiday
+  });
+});
+
+describe("README", () => {
+  it("lists the closures and early closes the library returns for 2027–2029", () => {
+    const readme = readFileSync(new URL("../README.md", import.meta.url), "utf8");
+    const day = (iso: string) => new Date(`${iso}T00:00:00Z`).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" });
+    for (const list of [getHolidays, getEarlyCloses]) {
+      const names = [...new Set([2027, 2028, 2029].flatMap((y) => list(y).map((e) => e.name)))];
+      for (const name of names) {
+        const cells = [2027, 2028, 2029].map((y) => { const e = list(y).find((x) => x.name === name); return e ? day(e.date) : "—"; });
+        expect(readme).toContain(`| ${name.replace(" (early close)", "")} | ${cells.join(" | ")} |`);
+      }
+    }
   });
 });
 
